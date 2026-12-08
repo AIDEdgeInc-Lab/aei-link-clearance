@@ -14,10 +14,10 @@ import io
 import json
 import math
 import re
-from typing import List, Tuple
+from typing import Optional, List, Tuple
 
 from .explain import explain
-from .terrain import DEFAULT_K_FACTOR, DEFAULT_SAMPLE_COUNT, LinkClearanceResult, analyze_link
+from .terrain import DEFAULT_K_FACTOR, LinkClearanceResult, analyze_link
 
 REQUIRED_COLUMNS = [
     "link_id",
@@ -80,7 +80,7 @@ def parse_links_csv(csv_text: str) -> Tuple[List[dict], List[str]]:
 def analyze_links(
     rows: List[dict],
     k_factor: float = DEFAULT_K_FACTOR,
-    n_samples: int = DEFAULT_SAMPLE_COUNT,
+    n_samples: Optional[int] = None,
 ) -> List[LinkClearanceResult]:
     """Runs analyze_link() for every row, ranked by clearance_ratio
     ascending -- the lowest-margin (highest-risk) link first, which is the

@@ -10,6 +10,8 @@ near_threshold themselves.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .terrain import LinkClearanceResult
 
 # Below this clearance_ratio, a "clear" link is described as having
@@ -22,6 +24,10 @@ COMFORTABLE_MARGIN_RATIO = 1.3
 
 def explain(result: LinkClearanceResult) -> str:
     """One sentence, plain language, for the batch results table."""
+    if getattr(result, "near_site_distance_km", None) is not None:
+        rest = explain(replace(result, near_site_distance_km=None))
+        return (f"Check near-site obstruction: the ground model blocks the path {result.near_site_distance_km:.2f} km from Site A, "
+                f"within 200 m of an antenna; verify on site. Rest of the path: {rest}")
     if result.near_threshold:
         return (
             "Near threshold -- a ~10-15m elevation difference could change this "

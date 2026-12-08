@@ -33,7 +33,10 @@ CLEAR_THRESHOLD = 0.60
 OBSTRUCTED_THRESHOLD = 0.30
 
 DEFAULT_K_FACTOR = 4.0 / 3.0  # ITU-R P.530 median value for a standard/temperate atmosphere
-DEFAULT_SAMPLE_COUNT = 50  # points along the path; keeps one link to one Open-Meteo request (limit: 100)
+DEFAULT_SAMPLE_COUNT = 50  # the minimum number of points along a path
+MAX_SAMPLE_COUNT = 500     # five Open-Meteo requests (limit: 100 points each)
+SAMPLE_SPACING_M = 200     # aimed spacing; paths over about 100 km are capped at MAX_SAMPLE_COUNT and sampled more coarsely
+NEAR_SITE_KM = 0.2         # points this close to an antenna cannot give marginal/obstructed on their own (a quarter of a shorter path)
 
 # From a validation check against an independent tool (see README.md):
 # two real coordinate pairs on the same terrain feature showed
@@ -119,6 +122,9 @@ class LinkClearanceResult:
     near_threshold: bool  # see _is_near_threshold() -- an elevation-uncertainty check, not a new los_status
     profile: List[ProfilePoint] = field(default_factory=list)
     elevation_source: str = ELEVATION_SOURCE  # where the ground heights came from; the online default unless a provider was passed
+    # Set when ground within NEAR_SITE_KM of an antenna blocks the path more than the rest of it: check on site.
+    near_site_distance_km: Optional[float] = None
+    near_site_percent_fresnel_clear: Optional[float] = None
 
 
 def _classify(percent_fresnel_clear: float) -> LosStatus:
@@ -151,6 +157,13 @@ def _is_near_threshold(percent_fresnel_clear: float, fresnel_radius_m: float) ->
     return (lower < CLEAR_THRESHOLD < upper) or (lower < OBSTRUCTED_THRESHOLD < upper)
 
 
+def sample_count(distance_km: float) -> int:
+    """About one sample every SAMPLE_SPACING_M metres, within DEFAULT_SAMPLE_COUNT..MAX_SAMPLE_COUNT."""
+    if not _finite(distance_km):
+        return DEFAULT_SAMPLE_COUNT
+    return max(DEFAULT_SAMPLE_COUNT, min(MAX_SAMPLE_COUNT, math.ceil(distance_km * 1000 / SAMPLE_SPACING_M) + 1))
+
+
 def analyze_link(
     link_id: str,
     site_a_lat: float,
@@ -161,7 +174,7 @@ def analyze_link(
     site_b_height_m: float,
     frequency_ghz: float,
     k_factor: float = DEFAULT_K_FACTOR,
-    n_samples: int = DEFAULT_SAMPLE_COUNT,
+    n_samples: Optional[int] = None,
     elevation_provider=None,
 ) -> LinkClearanceResult:
     """Full terrain-clearance analysis for one microwave link.
@@ -184,13 +197,15 @@ def analyze_link(
         _require_finite(name, value)
     if frequency_ghz <= 0:
         raise ValueError(f"frequency_ghz must be positive: {frequency_ghz}")
-    if isinstance(n_samples, bool) or not isinstance(n_samples, numbers.Integral):
+    if n_samples is not None and (isinstance(n_samples, bool) or not isinstance(n_samples, numbers.Integral)):
         raise ValueError(f"n_samples must be an integer: {n_samples!r}")
-    if n_samples < 2:
+    if n_samples is not None and n_samples < 2:
         raise ValueError(f"n_samples must be at least 2: {n_samples}")
 
     distance_km = haversine_distance(site_a_lat, site_a_lon, site_b_lat, site_b_lon)
     bearing = bearing_deg(site_a_lat, site_a_lon, site_b_lat, site_b_lon)
+    if n_samples is None:
+        n_samples = sample_count(distance_km)
 
     fractions = [i / (n_samples - 1) for i in range(n_samples)]
     sample_points = [
@@ -240,10 +255,21 @@ def analyze_link(
     # zone can't be meaningfully "cleared," and clearance right at the mast
     # base isn't the geometry this analysis is meant to catch.
     interior = [p for p in profile if p.percent_fresnel_clear is not None]
-    critical = min(interior, key=lambda p: p.percent_fresnel_clear) if interior else profile[len(profile) // 2]
+    # The 90 m surface model is least reliable next to a mast (its own building, trees): those points are reported, not decided on alone.
+    near_km = min(NEAR_SITE_KM, distance_km / 4)
+
+    def is_near(p):
+        return p.distance_from_a_km <= near_km or distance_km - p.distance_from_a_km <= near_km
+
+    far = [p for p in interior if not is_near(p)]
+    critical = min(far, key=lambda p: p.percent_fresnel_clear) if far else profile[len(profile) // 2]
 
     percent_clear_critical = critical.percent_fresnel_clear if critical.percent_fresnel_clear is not None else 1.0
     los_status = _classify(percent_clear_critical)
+    rank = {"clear": 0, "marginal": 1, "obstructed": 2}
+    near = min((p for p in interior if is_near(p)), key=lambda p: p.percent_fresnel_clear, default=None)
+    if near is not None and rank[_classify(near.percent_fresnel_clear)] <= rank[los_status]:
+        near = None
     near_threshold = _is_near_threshold(percent_clear_critical, critical.fresnel_radius_m)
     required_clearance = CLEAR_THRESHOLD * critical.fresnel_radius_m
     clearance_ratio = (critical.clearance_m / required_clearance) if required_clearance > 0 else float("inf")
@@ -264,4 +290,6 @@ def analyze_link(
         near_threshold=near_threshold,
         profile=profile,
         elevation_source=elevation_source,
+        near_site_distance_km=None if near is None else near.distance_from_a_km,
+        near_site_percent_fresnel_clear=None if near is None else near.percent_fresnel_clear,
     )

@@ -36,7 +36,7 @@ def build():
     for name, link, fn in CASES:
         full = dict(link_id=name, site_a_height_m=30.0, site_b_height_m=40.0, **link)
         pts = [great_circle_intermediate_point(link["site_a_lat"], link["site_a_lon"], link["site_b_lat"], link["site_b_lon"], i / (N - 1)) for i in range(N)]
-        r = analyze_link(**full, elevation_provider=LocalDEMProvider(fn, "parity.tif"))
+        r = analyze_link(**full, n_samples=N, elevation_provider=LocalDEMProvider(fn, "parity.tif"))
         cases.append({
             "name": name, "link": full, "points": pts, "elevations": [p.ground_elevation_m for p in r.profile],
             "expected": {"los_status": r.los_status, "clearance_ratio": r.clearance_ratio, "terrain_clearance_m": r.terrain_clearance_m,

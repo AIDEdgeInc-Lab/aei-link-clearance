@@ -43,7 +43,7 @@ def test_default_path_calls_module_get_elevations_once_and_names_open_meteo(monk
     seen = []
     monkeypatch.setattr(terrain, "get_elevations", lambda pts: seen.append(len(pts)) or [hump(*p) for p in pts])
     r = analyze_link(**LINK)
-    assert seen == [50]
+    assert seen == [163]   # about one sample every 200 m on this path
     assert r.elevation_source == SOURCE
 
 
@@ -269,14 +269,15 @@ def test_clock_skew_cooldown_uses_the_injected_monotonic_clock(monkeypatch):
 
 
 def test_analyze_link_through_online_provider_reports_open_meteo(monkeypatch):
-    script(monkeypatch, Resp(200, {"elevation": [hump(*p) for p in terrain_points()]}))
+    pts = terrain_points()   # two batches of up to 100
+    script(monkeypatch, Resp(200, {"elevation": [hump(*p) for p in pts[:100]]}), Resp(200, {"elevation": [hump(*p) for p in pts[100:]]}))
     r = analyze_link(**LINK, elevation_provider=provider())
     assert r.elevation_source == SOURCE
 
 
 def terrain_points():
     from aei_link_clearance.geometry import great_circle_intermediate_point as g
-    return [g(45.0, -75.0, 45.2, -75.3, i / 49) for i in range(50)]
+    return [g(45.0, -75.0, 45.2, -75.3, i / 162) for i in range(163)]
 
 
 # --- LocalDEMProvider ---------------------------------------------------------------------------------------------------------------

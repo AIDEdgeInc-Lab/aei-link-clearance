@@ -4,8 +4,10 @@ All notable changes to this project are recorded here.
 
 ## [Unreleased]
 
-No code, API or result changes.
+Results change on paths longer than about 10 km, and next to antennas.
 
+- Terrain is sampled about every 200 m (50 to 500 points) instead of always 50, which could miss an obstruction. An explicit `n_samples` is still honoured; `sample_count()` is public.
+- Ground within 200 m of an antenna no longer gives marginal or obstructed on its own; it is reported in `near_site_distance_km`.
 - README: the limits section is now a "Scope" section; all caveats and non-claims are kept.
 - `.gitignore`: local secret files (`.env`, `*.pem`, `*.key`) and build output.
 

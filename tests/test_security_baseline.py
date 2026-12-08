@@ -45,7 +45,7 @@ def test_analyze_link_refuses_non_finite_before_any_request(field, bad):
     assert provider.calls == 0  # refused before the elevation service is touched
 
 
-@pytest.mark.parametrize("bad", [2.5, "50", None, True])
+@pytest.mark.parametrize("bad", [2.5, "50", True])
 def test_analyze_link_refuses_non_integer_sample_count(bad):
     with pytest.raises(ValueError, match="n_samples"):
         analyze_link(**_link(), n_samples=bad, elevation_provider=FlatProvider())
